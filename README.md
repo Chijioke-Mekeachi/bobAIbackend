@@ -40,6 +40,8 @@ For RS256 upstream tokens, set `UPSTREAM_JWT_ALGORITHM=RS256` and `UPSTREAM_JWKS
 | PATCH | `/api/v1/bob/briefs/{brief_id}` | Create next immutable brief version |
 | POST | `/api/v1/bob/briefs/{brief_id}/publish?version=N` | Idempotently create a project from a brief version; no model call |
 
+`GET /health` checks MongoDB, OpenAI, and web-search availability, plus the upstream JWKS endpoint when configured. It returns HTTP 503 if a required dependency is unavailable; `upstream_jwks` reports `not_used` when no JWKS URL is configured. These checks make real outbound requests, so use this endpoint for readiness monitoring rather than frequent liveness probes.
+
 SSE event names: `token`, `tool_started`, `tool_finished`, `final`, `error`. The run task is independent of the response generator, so client disconnects do not cancel execution. `POST messages` returns 409 if a different run is already active; retries with the same `clientMessageId` return the existing run.
 
 ## MongoDB

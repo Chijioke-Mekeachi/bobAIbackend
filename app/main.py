@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 from typing import AsyncIterator
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+import httpx
+from openai import AsyncOpenAI
 from .config import get_settings
 from . import db
 from .security import exchange_upstream_token, TokenError, get_ai_auth_context
@@ -12,6 +14,7 @@ from .schemas import AuthContext, AuthTokenResponse, ConversationCreate, Message
 from .documents import detect_type, convert_document, downscale_image
 from .agent import run_turn
 from .protocol import stream_queue, idempotent_run_response
+from .webfetch import search_web
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log=logging.getLogger("bob.api")
@@ -43,9 +46,60 @@ if s.cors_origins:
 def tenant(ctx: AuthContext): return {"businessId":ctx.business_id}
 def now(): return datetime.now(timezone.utc)
 
+async def _check_mongodb():
+ if db.client is None: raise RuntimeError("mongodb_not_connected")
+ await db.client.admin.command("ping")
+
+async def _check_openai():
+ api_key=get_settings().openai_api_key
+ if not api_key: raise RuntimeError("openai_not_configured")
+ async with AsyncOpenAI(api_key=api_key,timeout=5.0,max_retries=0) as client:
+  await client.models.list()
+
+async def _check_web_search():
+ result=await search_web("health check")
+ if result.get("status")!="ok": raise RuntimeError("web_search_unavailable")
+
+async def _check_upstream_jwks():
+ jwks_url=get_settings().upstream_jwks_url
+ if not jwks_url: return
+ async with httpx.AsyncClient(timeout=5.0,follow_redirects=False) as client:
+  response=await client.get(jwks_url)
+  response.raise_for_status()
+  jwks=response.json()
+ if not isinstance(jwks,dict) or not isinstance(jwks.get("keys"),list) or not jwks["keys"]:
+  raise RuntimeError("invalid_jwks_response")
+
+async def _health_check(check):
+ try:
+  await asyncio.wait_for(check(),timeout=12.0)
+  return "ok"
+ except Exception as exc:
+  log.warning("Health check failed: dependency_error=%s",type(exc).__name__)
+  return "error"
 
 @app.get("/health")
-async def health(): return {"status":"ok"}
+async def health():
+ s=get_settings()
+ checks={
+  "mongodb":_health_check(_check_mongodb),
+  "openai":_health_check(_check_openai),
+  "web_search":_health_check(_check_web_search),
+ }
+ if s.upstream_jwks_url:
+  checks["upstream_jwks"]=_health_check(_check_upstream_jwks)
+ else:
+  checks["upstream_jwks"]=None
+ names=[name for name,value in checks.items() if value is not None]
+ results=await asyncio.gather(*(checks[name] for name in names))
+ statuses=dict(zip(names,results))
+ if checks["upstream_jwks"] is None:
+  statuses["upstream_jwks"]="not_used"
+ healthy=all(status in ("ok","not_used") for status in statuses.values())
+ return JSONResponse(
+  status_code=200 if healthy else 503,
+  content={"status":"ok" if healthy else "unavailable","checks":statuses},
+ )
 
 @app.post("/api/v1/auth/ai-token",response_model=AuthTokenResponse)
 async def issue_ai_token(authorization: str | None = Header(default=None)):
