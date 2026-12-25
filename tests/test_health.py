@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 import app.main as main
+from app.schemas.web_search import WebSearchRequest
 
 
 async def healthy_check():
@@ -57,3 +58,20 @@ async def test_health_returns_503_when_a_dependency_is_unavailable(monkeypatch):
         },
     }
     assert "private diagnostic detail" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_web_search_health_check_uses_openai_search_response(monkeypatch):
+    calls = []
+
+    async def openai_search(request):
+        calls.append(request)
+        return {"success": True, "results": [], "metadata": {"provider": "openai"}}
+
+    monkeypatch.setattr(main, "openai_web_search", openai_search)
+
+    await main._check_web_search()
+
+    assert len(calls) == 1
+    assert isinstance(calls[0], WebSearchRequest)
+    assert calls[0].query == "Current web search availability"

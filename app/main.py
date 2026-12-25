@@ -13,7 +13,8 @@ from .schemas import AuthContext, AuthTokenResponse, ConversationCreate, Message
 from .documents import detect_type, convert_document, downscale_image
 from .agent import run_turn
 from .protocol import stream_queue, idempotent_run_response
-from .webfetch import search_web
+from .schemas.web_search import WebSearchRequest
+from .services.web_search import search_web as openai_web_search
 from .services.openai_client import create_openai_client
 from .api.v1.search import router as search_router
 
@@ -57,8 +58,7 @@ async def _check_openai():
   await client.models.list()
 
 async def _check_web_search():
- result=await search_web("health check")
- if result.get("status")!="ok": raise RuntimeError("web_search_unavailable")
+ await openai_web_search(WebSearchRequest(query="Current web search availability"))
 
 async def _check_upstream_jwks():
  jwks_url=get_settings().upstream_jwks_url

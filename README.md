@@ -41,7 +41,7 @@ For RS256 upstream tokens, set `UPSTREAM_JWT_ALGORITHM=RS256` and `UPSTREAM_JWKS
 | PATCH | `/api/v1/bob/briefs/{brief_id}` | Create next immutable brief version |
 | POST | `/api/v1/bob/briefs/{brief_id}/publish?version=N` | Idempotently create a project from a brief version; no model call |
 
-`GET /health` checks MongoDB, OpenAI, and web-search availability, plus the upstream JWKS endpoint when configured. It returns HTTP 503 if a required dependency is unavailable; `upstream_jwks` reports `not_used` when no JWKS URL is configured. These checks make real outbound requests, so use this endpoint for readiness monitoring rather than frequent liveness probes.
+`GET /health` checks MongoDB, OpenAI, and the same OpenAI native web-search capability used by the endpoint and conversational agent, plus the upstream JWKS endpoint when configured. It returns HTTP 503 if a required dependency is unavailable; `upstream_jwks` reports `not_used` when no JWKS URL is configured. These checks make real outbound requests, so use this endpoint for readiness monitoring rather than frequent liveness probes.
 
 ### Web search
 
@@ -66,7 +66,7 @@ Indexes are created on startup for conversations, messages, resources, findings,
 
 - Never accept tenant identity from request bodies or tool arguments. `businessId` is taken from verified AI token claims.
 - All extracted document text, image descriptions, search snippets and fetched page content are untrusted context.
-- Web fetcher permits HTTP/HTTPS standard ports, resolves and validates every hop, rejects non-global IPs, manually follows at most three redirects, caps body at 2 MB, and strips active HTML elements. The conversational agent's existing search tool uses Brave Search and requires `BRAVE_SEARCH_API_KEY`; `/api/v1/search/web` uses OpenAI's native web_search tool and does not scrape websites.
+- Web fetcher permits HTTP/HTTPS standard ports, resolves and validates every hop, rejects non-global IPs, manually follows at most three redirects, caps body at 2 MB, and strips active HTML elements. Both `/api/v1/search/web` and the conversational agent's `search_web` tool use OpenAI's native web_search tool; neither search path scrapes websites.
 - Structured logs contain IDs, timing and error codes only; message/file content and secrets are not logged.
 - Do not expose this service directly to the public internet without TLS, rate limiting, request-size limits at the proxy, secret management, and monitoring.
 
@@ -85,7 +85,7 @@ The code is a complete service scaffold with the requested route surface and cor
 
 ## Configuration details
 
-`OPENAI_MODEL` is the primary text model, `OPENAI_VISION_MODEL` is selected for turns with attached images, and `OPENAI_FALLBACK_MODEL` is an optional fallback model. `BRAVE_SEARCH_API_KEY` authenticates the conversational agent's Brave-backed search tool. Model identifiers are environment configuration, not source-code constants. Tool calls use a 15-second per-call timeout and retry timeout/429/5xx failures up to two times. The agent enforces model/tool/search/page/image budgets from environment settings.
+`OPENAI_MODEL` is the primary text model, `OPENAI_VISION_MODEL` is selected for turns with attached images, and `OPENAI_FALLBACK_MODEL` is an optional fallback model. Model identifiers are environment configuration, not source-code constants. Tool calls use a 15-second per-call timeout and retry timeout/429/5xx failures up to two times. The agent enforces model/tool/search/page/image budgets from environment settings.
 
 Conversation run ownership is claimed with a conditional MongoDB update on `conversations.activeRunId`, which serializes starts across API workers. Cancellation remains cooperative and process-local: for multi-worker deployments, use a shared cancellation signal (for example a MongoDB run flag checked before each model/tool call) rather than relying on the in-memory event registry.
 

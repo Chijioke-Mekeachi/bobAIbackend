@@ -22,7 +22,6 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4.1-mini"
     openai_vision_model: str = "gpt-4.1-mini"
     openai_fallback_model: str | None = None
-    brave_search_api_key: str | None = None
     openai_max_output_tokens: int = 3000
     web_search_timeout_seconds: int = Field(default=45, ge=1, le=300)
     max_upload_bytes: int = 10 * 1024 * 1024

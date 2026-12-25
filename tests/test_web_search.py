@@ -10,6 +10,7 @@ from app.schemas import AuthContext
 from app.schemas.web_search import WebSearchRequest
 from app.security import get_ai_auth_context
 from app.services import web_search
+from app import agent
 
 
 def _response(sources, text="Here is the current answer.", annotations=None):
@@ -156,6 +157,34 @@ async def test_empty_search_results_are_successful_and_empty(monkeypatch):
     assert result.results == []
     assert result.citations == []
     assert result.metadata.results_count == 0
+
+
+@pytest.mark.asyncio
+async def test_agent_search_tool_uses_openai_web_search(monkeypatch):
+    request_seen = []
+
+    async def openai_search(request):
+        request_seen.append(request)
+        return web_search.WebSearchResponse(
+            query=request.query,
+            answer="Current answer",
+            results=[],
+            citations=[],
+            metadata=web_search.WebSearchMetadata(results_count=0),
+        )
+
+    monkeypatch.setattr(agent, "openai_web_search", openai_search)
+
+    result = await agent.execute_tool(
+        "search_web",
+        {"query": "latest news"},
+        {"allowedTools": ["search_web"], "businessId": "business-1"},
+        agent.RunLimits(),
+    )
+
+    assert request_seen[0].query == "latest news"
+    assert result["answer"] == "Current answer"
+    assert result["metadata"]["provider"] == "openai"
 
 
 def test_search_request_rejects_blank_query_and_out_of_range_results():

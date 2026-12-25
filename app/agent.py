@@ -4,9 +4,11 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .config import get_settings
 from .schemas import FinalOutput
-from .webfetch import fetch_page, search_web
+from .webfetch import fetch_page
 from . import db
 from .services.openai_client import create_openai_client
+from .services.web_search import search_web as openai_web_search
+from .schemas.web_search import WebSearchRequest
 
 log = logging.getLogger("bob")
 TOOLS = [
@@ -55,7 +57,9 @@ async def execute_tool(name: str, args: dict, ctx, limits: RunLimits) -> dict:
    return d or {"error":"resource_not_found"}
   if name == "search_web":
    if limits.searches >= s.web_max_searches: return {"error":"web_search_limit_reached"}
-   limits.searches+=1; return await search_web(args["query"])
+   limits.searches+=1
+   result=await openai_web_search(WebSearchRequest(query=args["query"]))
+   return result.model_dump()
   if name == "fetch_webpage":
    if limits.pages >= s.web_max_pages: return {"error":"web_page_limit_reached"}
    limits.pages+=1; return await fetch_page(args["url"])
@@ -65,9 +69,10 @@ async def execute_tool(name: str, args: dict, ctx, limits: RunLimits) -> dict:
    d=await db.database.creatives.find_one({"businessId":b,"creativeId":args["creativeId"]},{"_id":0}); return d or {"error":"creative_not_found"}
   return {"error":"unknown_tool"}
  last_error="tool_execution_failed"
+ tool_timeout=s.web_search_timeout_seconds if name=="search_web" else 15
  for attempt in range(3):
   try:
-   result=await asyncio.wait_for(run(), timeout=15)
+   result=await asyncio.wait_for(run(), timeout=tool_timeout)
    retryable_status = result.get("status") == "timeout" or result.get("httpStatus") in (429,500,502,503,504)
    if retryable_status:
     last_error="tool_upstream_timeout_or_error"
