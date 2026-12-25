@@ -16,21 +16,21 @@ router = APIRouter(prefix="/api/v1/search", tags=["search"])
 @router.post(
     "/web",
     response_model=WebSearchResponse,
-    summary="Search the web with OpenAI",
+    summary="Search the web with Brave",
     description=(
-        "Use OpenAI's native web_search tool to answer a current-information query. "
+        "Use the configured Brave Search provider to answer a current-information query. "
         "Returns the generated answer separately from source URLs and citations. "
         "Requires a valid Bob AI bearer token."
     ),
     responses={
         200: {
-            "description": "Answer and source data returned by OpenAI's web search.",
+            "description": "Answer and source data returned by Brave web search.",
             "content": {
                 "application/json": {
                     "example": {
                         "success": True,
                         "query": "Latest developments in artificial intelligence",
-                        "answer": "<OpenAI-generated answer>",
+                        "answer": "",
                         "results": [],
                         "citations": [],
                         "metadata": {
@@ -46,9 +46,9 @@ router = APIRouter(prefix="/api/v1/search", tags=["search"])
         },
         401: {"description": "Missing, invalid, revoked, or expired AI bearer token."},
         422: {"description": "Invalid query or max_results value."},
-        502: {"description": "OpenAI web search failed."},
-        503: {"description": "OpenAI is not configured."},
-        504: {"description": "OpenAI web search timed out."},
+        502: {"description": "Brave web search failed."},
+        503: {"description": "Brave API key is not configured."},
+        504: {"description": "Brave web search timed out."},
     },
 )
 async def web_search(

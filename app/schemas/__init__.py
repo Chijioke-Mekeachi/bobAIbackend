@@ -18,9 +18,35 @@ class BriefPatch(BaseModel):
     content: dict[str, Any]
     expectedVersion: int | None = None
 
+class Finding(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=300)
+    category: str = Field(min_length=1, max_length=100)
+    sourceType: Literal["profile", "document", "image", "website", "search", "user_answer"]
+    observation: str = Field(min_length=1, max_length=3000)
+    possibleIssue: str | None = Field(default=None, max_length=2000)
+    businessImpact: str | None = Field(default=None, max_length=2000)
+    evidenceIds: list[str] = Field(default_factory=list, max_length=50)
+    confidence: Literal["high", "medium", "low"]
+    limitations: str = Field(max_length=3000)
+    recommendation: str = Field(max_length=3000)
+
+class ProjectBrief(BaseModel):
+    title: str | None = None
+    problem: str | None = None
+    desiredOutcome: str | None = None
+    scope: str | None = None
+    category: str | None = None
+    skills: list[str] = Field(default_factory=list, max_length=100)
+    deliverables: list[str] = Field(default_factory=list, max_length=100)
+    requirements: list[str] = Field(default_factory=list, max_length=100)
+    budget: str | None = None
+    timeline: str | None = None
+    creativesRequired: list[str] = Field(default_factory=list, max_length=100)
+
 class FinalOutput(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
-    findings: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    findings: list[Finding] = Field(default_factory=list, max_length=30)
     followUpQuestions: list[str] = Field(default_factory=list, max_length=2)
     budget: str | None = None
     timeline: str | None = None

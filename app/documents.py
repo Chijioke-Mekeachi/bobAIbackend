@@ -6,15 +6,16 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from PIL import Image
 
-ALLOWED = {".docx", ".xlsx", ".csv", ".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+ALLOWED = {".docx", ".xlsx", ".csv", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 
 def detect_type(filename: str, content_type: str, data: bytes) -> str:
     ext = Path(filename).suffix.lower()
     signatures = {".pdf": data.startswith(b"%PDF-"), ".png": data.startswith(b"\x89PNG\r\n\x1a\n"),
       ".jpg": data.startswith(b"\xff\xd8\xff"), ".jpeg": data.startswith(b"\xff\xd8\xff"),
       ".webp": len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
-      ".docx": data.startswith(b"PK\x03\x04"), ".xlsx": data.startswith(b"PK\x03\x04")}
-    if ext not in ALLOWED or not signatures.get(ext, ext == ".csv"):
+      ".docx": data.startswith(b"PK\x03\x04"), ".xlsx": data.startswith(b"PK\x03\x04"),
+      ".csv": True, ".txt": True, ".md": True}
+    if ext not in ALLOWED or not signatures.get(ext, False):
         raise ValueError("file_type_mismatch_or_unsupported")
     accepted = {
         ".docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip", "application/octet-stream"},
@@ -25,6 +26,8 @@ def detect_type(filename: str, content_type: str, data: bytes) -> str:
         ".jpeg": {"image/jpeg", "application/octet-stream"},
         ".webp": {"image/webp", "application/octet-stream"},
         ".csv": {"text/csv", "application/csv", "text/plain", "application/octet-stream"},
+        ".txt": {"text/plain", "application/octet-stream"},
+        ".md": {"text/markdown", "text/plain", "application/octet-stream"},
     }
     if content_type and content_type.lower().split(";", 1)[0].strip() not in accepted[ext]:
         raise ValueError("content_type_mismatch")
@@ -49,7 +52,12 @@ def convert_document(ext: str, data: bytes) -> dict[str, Any]:
         rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
         text = "\n".join(" | ".join(row) for row in rows)
     elif ext == ".pdf":
-        reader = PdfReader(io.BytesIO(data)); text = "\n\n".join((p.extract_text() or "") for p in reader.pages).strip()
+        reader = PdfReader(io.BytesIO(data))
+        if len(reader.pages) > 50:
+            raise ValueError("pdf_page_limit_exceeded")
+        text = "\n\n".join((p.extract_text() or "") for p in reader.pages).strip()
+    elif ext in (".txt", ".md"):
+        text = data.decode("utf-8-sig")
     else: raise ValueError("image_requires_vision")
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text: return {"text": "", "summary": "No readable text was extracted. This may be a scanned or image-only document.", "status": "unreadable" if ext == ".pdf" else "ok"}

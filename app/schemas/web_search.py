@@ -41,7 +41,7 @@ class WebSearchCitation(BaseModel):
 
 
 class WebSearchMetadata(BaseModel):
-    provider: str = "openai"
+    provider: str = "brave"
     search_enabled: bool = True
     results_count: int
     response_id: str | None = None

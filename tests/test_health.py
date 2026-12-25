@@ -61,14 +61,14 @@ async def test_health_returns_503_when_a_dependency_is_unavailable(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_web_search_health_check_uses_openai_search_response(monkeypatch):
+async def test_web_search_health_check_uses_brave_search(monkeypatch):
     calls = []
 
-    async def openai_search(request):
+    async def brave_search(request):
         calls.append(request)
-        return {"success": True, "results": [], "metadata": {"provider": "openai"}}
+        return {"success": True, "results": [], "metadata": {"provider": "brave"}}
 
-    monkeypatch.setattr(main, "openai_web_search", openai_search)
+    monkeypatch.setattr(main, "brave_web_search", brave_search)
 
     await main._check_web_search()
 

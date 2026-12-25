@@ -16,6 +16,7 @@ def test_sse_event_format():
  frame=sse_event({"event":"token","data":{"text":"hello"}})
  assert frame.startswith("event: token\ndata: ") and frame.endswith("\n\n")
  assert '"hello"' in frame
+ assert "contractVersion" in frame
 
 import asyncio
 import pytest

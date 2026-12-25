@@ -28,3 +28,4 @@ async def create_indexes():
     await database.projects.create_index([("businessId", 1), ("briefId", 1), ("version", 1)], unique=True)
     await database.ai_tokens.create_index("jti", unique=True)
     await database.ai_tokens.create_index("expiresAt", expireAfterSeconds=0)
+    await database.resources.create_index("expiresAt", expireAfterSeconds=0)

@@ -16,3 +16,9 @@ def test_pdf_magic_and_scanned_status():
 def test_image_downscale():
  b=io.BytesIO(); Image.new("RGB",(3000,2000)).save(b,format="PNG")
  out=downscale_image(b.getvalue()); assert len(out)>0
+
+def test_txt_and_markdown_are_supported():
+ assert detect_type("notes.txt","text/plain",b"Hello")==".txt"
+ assert detect_type("notes.md","text/markdown",b"# Heading")==".md"
+ assert convert_document(".txt",b"Hello")["text"]=="Hello"
+ assert convert_document(".md",b"# Heading")["text"]=="# Heading"

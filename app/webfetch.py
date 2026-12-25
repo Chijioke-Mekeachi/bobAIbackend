@@ -45,7 +45,15 @@ async def fetch_page(url: str) -> dict:
                         if size > MAX_BODY: return {"status":"too_large"}
                         chunks.append(chunk)
                     raw = b"".join(chunks)
-                    ctype = response.headers.get("content-type", "")
+                    ctype = response.headers.get("content-type", "").lower()
+                    if "text/plain" in ctype:
+                        return {
+                            "status": "ok",
+                            "url": current,
+                            "title": "",
+                            "text": raw.decode("utf-8", errors="replace")[:30000],
+                            "links": [],
+                        }
                     if "html" not in ctype and not raw.lstrip().startswith((b"<!DOCTYPE html", b"<html", b"<HTML")):
                         return {"status":"unreadable", "error":"not_html"}
                     soup = BeautifulSoup(raw, "lxml")
