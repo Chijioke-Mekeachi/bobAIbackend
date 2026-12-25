@@ -65,21 +65,46 @@ async def fetch_page(url: str) -> dict:
     return {"status":"blocked", "error":"redirect_limit"}
 
 async def search_web(query: str) -> dict:
-    # HTML search only. Anti-bot responses are surfaced, never bypassed.
-    from urllib.parse import quote_plus
-    result = await fetch_page("https://html.duckduckgo.com/html/?q=" + quote_plus(query))
-    if result.get("status") != "ok": return result
-    soup = BeautifulSoup(result.get("text", ""), "lxml")
-    # fetch_page returns cleaned text, so fetch raw search result separately for result anchors.
+    from .config import get_settings
+
+    api_key = get_settings().brave_search_api_key
+    if not api_key:
+        return {"status": "unavailable", "error": "search_api_key_missing"}
+
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, headers=HEADERS) as client:
-            await _resolve_and_validate("html.duckduckgo.com", 443)
-            r = await client.get("https://html.duckduckgo.com/html/?q=" + quote_plus(query))
-            if r.status_code in (403, 429, 503) or "captcha" in r.text.lower(): return {"status":"blocked", "error":"anti_bot_or_captcha"}
-            page = BeautifulSoup(r.text[:MAX_BODY], "lxml"); results=[]
-            for item in page.select(".result")[:10]:
-                a = item.select_one("a.result__a"); snippet=item.select_one(".result__snippet")
-                if a: results.append({"title":a.get_text(" ", strip=True), "url":a.get("href", ""), "snippet":snippet.get_text(" ", strip=True) if snippet else ""})
-            return {"status":"ok" if results else "unreadable", "results":results}
-    except httpx.TimeoutException: return {"status":"timeout"}
-    except Exception: return {"status":"unreadable", "error":"search_fetch_failed"}
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            response = await client.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                params={"q": query, "count": 10},
+                headers={
+                    "Accept": "application/json",
+                    "X-Subscription-Token": api_key,
+                },
+            )
+        if response.status_code == 429:
+            return {"status": "unavailable", "error": "search_rate_limited"}
+        if response.status_code in (401, 403):
+            return {"status": "unavailable", "error": "search_api_auth_failed"}
+        if response.status_code >= 400:
+            return {"status": "unavailable", "error": "search_api_request_failed"}
+
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("web"), dict):
+            return {"status": "unreadable", "error": "invalid_search_response"}
+        web_results = payload["web"].get("results", [])
+        if not isinstance(web_results, list):
+            return {"status": "unreadable", "error": "invalid_search_response"}
+        results = [
+            {
+                "title": item.get("title", ""),
+                "url": item.get("url", ""),
+                "snippet": item.get("description", ""),
+            }
+            for item in web_results[:10]
+            if isinstance(item, dict)
+        ]
+        return {"status": "ok" if results else "unreadable", "results": results}
+    except httpx.TimeoutException:
+        return {"status": "timeout"}
+    except (httpx.HTTPError, ValueError):
+        return {"status": "unreadable", "error": "search_api_request_failed"}
