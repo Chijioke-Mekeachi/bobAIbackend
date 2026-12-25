@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -23,6 +24,7 @@ class Settings(BaseSettings):
     openai_fallback_model: str | None = None
     brave_search_api_key: str | None = None
     openai_max_output_tokens: int = 3000
+    web_search_timeout_seconds: int = Field(default=45, ge=1, le=300)
     max_upload_bytes: int = 10 * 1024 * 1024
     run_timeout_seconds: int = 600
     model_max_calls: int = 15

@@ -1,12 +1,12 @@
 import asyncio, json, logging, time, uuid
 from datetime import datetime, timezone
 from typing import Any
-from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .config import get_settings
 from .schemas import FinalOutput
 from .webfetch import fetch_page, search_web
 from . import db
+from .services.openai_client import create_openai_client
 
 log = logging.getLogger("bob")
 TOOLS = [
@@ -90,7 +90,7 @@ async def run_turn(run_id: str, conversation_id: str, ctx: dict, user_text: str,
  s=get_settings(); started=time.monotonic(); limits=RunLimits(); client=None
  try:
   if not s.openai_api_key: raise RuntimeError("openai_not_configured")
-  client=AsyncOpenAI(api_key=s.openai_api_key)
+  client=create_openai_client()
   # Tenant scoping is explicit on every conversation/message/resource query.
   convo=await db.database.conversations.find_one({"conversationId":conversation_id,"businessId":ctx["businessId"]})
   if not convo: raise RuntimeError("conversation_not_found")
@@ -217,4 +217,7 @@ async def run_turn(run_id: str, conversation_id: str, ctx: dict, user_text: str,
   log.error(json.dumps({"event":"run_failed","runId":run_id,"conversationId":conversation_id,"businessId":ctx["businessId"],"errorCode":code,"durationMs":int((time.monotonic()-started)*1000)}))
   await event_queue.put({"event":"error","data":{"code":code,"retryable":code in ("run_timeout","run_failed")}})
  finally:
-  await event_queue.put(None)
+  try:
+   if client is not None: await client.close()
+  finally:
+   await event_queue.put(None)

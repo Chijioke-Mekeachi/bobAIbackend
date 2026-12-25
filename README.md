@@ -1,6 +1,6 @@
 # Bob AI Backend
 
-Standalone asynchronous FastAPI backend for Bob. Python 3.11+, MongoDB, Pydantic v2 and the official OpenAI SDK. Web search uses the Brave Search API; webpage fetching is a separate capability.
+Standalone asynchronous FastAPI backend for Bob. Python 3.11+, MongoDB, Pydantic v2 and the official OpenAI SDK. The dedicated current-information search endpoint uses OpenAI's native Responses API web_search tool. The conversational agent's existing tool-driven search and webpage fetching remain separate capabilities.
 
 ## Run locally
 
@@ -9,7 +9,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -e '.[test]'
 cp .env.example .env
-# Configure MongoDB, upstream JWT verification, OPENAI_API_KEY and BRAVE_SEARCH_API_KEY.
+# Configure MongoDB, upstream JWT verification, and OPENAI_API_KEY.
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
@@ -29,6 +29,7 @@ For RS256 upstream tokens, set `UPSTREAM_JWT_ALGORITHM=RS256` and `UPSTREAM_JWKS
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/v1/auth/ai-token` | Exchange upstream JWT for Bob AI token |
+| POST | `/api/v1/search/web` | Search current web sources with OpenAI Responses API |
 | POST | `/api/v1/bob/conversations` | Create conversation |
 | GET | `/api/v1/bob/conversations` | Paginated business conversations |
 | GET | `/api/v1/bob/conversations/{conversation_id}` | Conversation, messages, findings, brief and active run |
@@ -42,6 +43,19 @@ For RS256 upstream tokens, set `UPSTREAM_JWT_ALGORITHM=RS256` and `UPSTREAM_JWKS
 
 `GET /health` checks MongoDB, OpenAI, and web-search availability, plus the upstream JWKS endpoint when configured. It returns HTTP 503 if a required dependency is unavailable; `upstream_jwks` reports `not_used` when no JWKS URL is configured. These checks make real outbound requests, so use this endpoint for readiness monitoring rather than frequent liveness probes.
 
+### Web search
+
+`POST /api/v1/search/web` requires the Bob AI bearer token (`Authorization: Bearer <token>`). It accepts a non-blank `query` (up to 500 characters) and optional `max_results` from 1 to 10 (default 10). OpenAI's native `web_search` tool returns the generated answer separately from de-duplicated source URLs, titles, domains, available snippets/publication dates, and URL citation offsets. Missing source metadata is `null`; URLs and dates are never synthesized.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/search/web \
+  -H 'Authorization: Bearer <AI_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"Latest developments in artificial intelligence","max_results":10}'
+```
+
+The endpoint returns `401` for missing/invalid authentication, `422` for invalid input, `502` for an OpenAI search/API failure, `503` if OpenAI is not configured, and `504` on a search timeout. Configure `OPENAI_API_KEY` and `OPENAI_MODEL` as for the other OpenAI features; `WEB_SEARCH_TIMEOUT_SECONDS` controls the request timeout (default 45, allowed range 1-300 seconds). `GET /docs` documents the request, response shape and errors.
+
 SSE event names: `token`, `tool_started`, `tool_finished`, `final`, `error`. The run task is independent of the response generator, so client disconnects do not cancel execution. `POST messages` returns 409 if a different run is already active; retries with the same `clientMessageId` return the existing run.
 
 ## MongoDB
@@ -52,7 +66,7 @@ Indexes are created on startup for conversations, messages, resources, findings,
 
 - Never accept tenant identity from request bodies or tool arguments. `businessId` is taken from verified AI token claims.
 - All extracted document text, image descriptions, search snippets and fetched page content are untrusted context.
-- Web fetcher permits HTTP/HTTPS standard ports, resolves and validates every hop, rejects non-global IPs, manually follows at most three redirects, caps body at 2 MB, and strips active HTML elements. Web search uses Brave Search and requires `BRAVE_SEARCH_API_KEY`; API errors are returned as explicit unavailable/unreadable statuses.
+- Web fetcher permits HTTP/HTTPS standard ports, resolves and validates every hop, rejects non-global IPs, manually follows at most three redirects, caps body at 2 MB, and strips active HTML elements. The conversational agent's existing search tool uses Brave Search and requires `BRAVE_SEARCH_API_KEY`; `/api/v1/search/web` uses OpenAI's native web_search tool and does not scrape websites.
 - Structured logs contain IDs, timing and error codes only; message/file content and secrets are not logged.
 - Do not expose this service directly to the public internet without TLS, rate limiting, request-size limits at the proxy, secret management, and monitoring.
 
@@ -71,7 +85,7 @@ The code is a complete service scaffold with the requested route surface and cor
 
 ## Configuration details
 
-`OPENAI_MODEL` is the primary text model, `OPENAI_VISION_MODEL` is selected for turns with attached images, and `OPENAI_FALLBACK_MODEL` is an optional fallback model. `BRAVE_SEARCH_API_KEY` authenticates web searches. Model identifiers are environment configuration, not source-code constants. Tool calls use a 15-second per-call timeout and retry timeout/429/5xx failures up to two times. The agent enforces model/tool/search/page/image budgets from environment settings.
+`OPENAI_MODEL` is the primary text model, `OPENAI_VISION_MODEL` is selected for turns with attached images, and `OPENAI_FALLBACK_MODEL` is an optional fallback model. `BRAVE_SEARCH_API_KEY` authenticates the conversational agent's Brave-backed search tool. Model identifiers are environment configuration, not source-code constants. Tool calls use a 15-second per-call timeout and retry timeout/429/5xx failures up to two times. The agent enforces model/tool/search/page/image budgets from environment settings.
 
 Conversation run ownership is claimed with a conditional MongoDB update on `conversations.activeRunId`, which serializes starts across API workers. Cancellation remains cooperative and process-local: for multi-worker deployments, use a shared cancellation signal (for example a MongoDB run flag checked before each model/tool call) rather than relying on the in-memory event registry.
 
